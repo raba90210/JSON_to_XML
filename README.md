@@ -2,6 +2,8 @@
 
 Un convertor simplu, care rulează în browser, între formatele JSON și XML. Încarci un fișier, primești celălalt format și îl poți descărca sau copia.
 
+https://raba90210.github.io/JSON_to_XML/
+
 ## Funcționalități
 
 - Încărcare prin click sau drag and drop
