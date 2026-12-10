@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Convertor JSON ↔ XML</title>
+  <style>
+    :root {
+      --bg: #f4f6fb;
+      --card: #ffffff;
+      --text: #1d2433;
+      --muted: #6b7280;
+      --accent: #3b6cf6;
+      --accent-hover: #2f57cc;
+      --error: #c62828;
+      --border: #d9dee8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      padding: 40px 16px;
+    }
+    .container {
+      width: 100%;
+      max-width: 760px;
+    }
+    h1 { margin: 0 0 6px; font-size: 1.8rem; }
+    .subtitle { color: var(--muted); margin: 0 0 24px; }
+    .card {
+      background: var(--card);
+      border-radius: 12px;
+      padding: 24px;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
+    }
+    .dropzone {
+      border: 2px dashed var(--border);
+      border-radius: 10px;
+      padding: 32px 16px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s;
+    }
+    .dropzone:hover, .dropzone.dragover {
+      border-color: var(--accent);
+      background: #f0f5ff;
+    }
+    .dropzone p { margin: 6px 0; color: var(--muted); }
+    .dropzone strong { color: var(--text); }
+    #fileInput { display: none; }
+    .file-info {
+      margin-top: 12px;
+      font-size: 0.95rem;
+      color: var(--muted);
+    }
+    .actions {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-top: 18px;
+    }
+    button {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 10px 18px;
+      font-size: 1rem;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    button:hover:not(:disabled) { background: var(--accent-hover); }
+    button:disabled { background: #a7b8e8; cursor: not-allowed; }
+    button.secondary {
+      background: #eef1f7;
+      color: var(--text);
+    }
+    button.secondary:hover:not(:disabled) { background: #e0e5ef; }
+    .error {
+      margin-top: 16px;
+      padding: 12px 14px;
+      border-radius: 8px;
+      background: #fdecec;
+      color: var(--error);
+      display: none;
+      white-space: pre-wrap;
+      font-size: 0.92rem;
+    }
+    .result-label {
+      margin-top: 22px;
+      font-weight: 600;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    textarea {
+      width: 100%;
+      min-height: 260px;
+      margin-top: 8px;
+      padding: 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-family: ui-monospace, Menlo, Consolas, monospace;
+      font-size: 0.9rem;
+      resize: vertical;
+      background: #fbfcfe;
+    }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Convertor JSON ↔ XML</h1>
+    <p class="subtitle">Încarcă un fișier JSON sau XML și primești celălalt format. Totul rulează în browserul tău, fișierele nu sunt trimise nicăieri.</p>
+
+    <div class="card">
+      <div class="dropzone" id="dropzone">
+        <strong>Trage aici fișierul</strong>
+        <p>sau apasă pentru a alege un fișier .json sau .xml</p>
+        <input type="file" id="fileInput" accept=".json,.xml,application/json,text/xml,application/xml">
+      </div>
+      <div class="file-info" id="fileInfo"></div>
+
+      <div class="error" id="error"></div>
+
+      <div class="actions">
+        <button id="convertBtn" disabled>Convertește</button>
+        <button id="downloadBtn" class="secondary" disabled>Descarcă rezultatul</button>
+        <button id="clearBtn" class="secondary">Golește</button>
+      </div>
+
+      <div class="result-label hidden" id="resultLabel">
+        <span id="resultTitle">Rezultat</span>
+        <button class="secondary" id="copyBtn">Copiază</button>
+      </div>
+      <textarea id="output" class="hidden" readonly></textarea>
+    </div>
+  </div>
+
+  <script>
+    const dropzone = document.getElementById('dropzone');
+    const fileInput = document.getElementById('fileInput');
+    const fileInfo = document.getElementById('fileInfo');
+    const errorBox = document.getElementById('error');
+    const convertBtn = document.getElementById('convertBtn');
+    const downloadBtn = document.getElementById('downloadBtn');
+    const clearBtn = document.getElementById('clearBtn');
+    const copyBtn = document.getElementById('copyBtn');
+    const output = document.getElementById('output');
+    const resultLabel = document.getElementById('resultLabel');
+    const resultTitle = document.getElementById('resultTitle');
+
+    let loadedFile = null;
+    let loadedText = '';
+    let detectedType = null; // 'json' sau 'xml'
+    let converted = null;    // { text, ext, mime, targetLabel }
+
+    // ---------- Utilitare ----------
+
+    function showError(msg) {
+      errorBox.textContent = msg;
+      errorBox.style.display = 'block';
+    }
+
+    function clearError() {
+      errorBox.textContent = '';
+      errorBox.style.display = 'none';
+    }
+
+    function detectType(file, text) {
+      const name = file.name.toLowerCase();
+      if (name.endsWith('.json')) return 'json';
+      if (name.endsWith('.xml')) return 'xml';
+      // Fallback: ghicim după conținut
+      const trimmed = text.trim();
+      if (trimmed.startsWith('<')) return 'xml';
+      if (trimmed.startsWith('{') || trimmed.startsWith('[')) return 'json';
+      return null;
+    }
+
+    function escapeXml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&apos;');
+    }
+
+    function sanitizeTagName(name) {
+      // Numele de tag XML trebuie să înceapă cu literă sau _, și să conțină doar caractere permise
+      let safe = String(name).replace(/[^A-Za-z0-9_.\-]/g, '_');
+      if (!/^[A-Za-z_]/.test(safe)) safe = '_' + safe;
+      return safe;
+    }
+
+    // ---------- JSON -> XML ----------
+
+    function jsonValueToXml(value, tagName, indent) {
+      const pad = '  '.repeat(indent);
+      const tag = sanitizeTagName(tagName);
+
+      if (value === null) {
+        return `${pad}<${tag} />\n`;
+      }
+
+      if (Array.isArray(value)) {
+        // Fiecare element al listei devine un element cu același nume
+        return value.map(item => jsonValueToXml(item, tagName, indent)).join('');
+      }
+
+      if (typeof value === 'object') {
+        let inner = '';
+        for (const key of Object.keys(value)) {
+          inner += jsonValueToXml(value[key], key, indent + 1);
+        }
+        return `${pad}<${tag}>\n${inner}${pad}</${tag}>\n`;
+      }
+
+      // valori primitive: string, number, boolean
+      return `${pad}<${tag}>${escapeXml(value)}</${tag}>\n`;
+    }
+
+    function jsonToXml(jsonText) {
+      const data = JSON.parse(jsonText);
+      let rootName = 'root';
+      let body;
+
+      if (data !== null && typeof data === 'object' && !Array.isArray(data) && Object.keys(data).length === 1) {
+        // Dacă JSON-ul are o singură cheie la rădăcină, o folosim ca element rădăcină
+        rootName = Object.keys(data)[0];
+        body = jsonValueToXml(data[rootName], rootName, 0);
+      } else {
+        body = jsonValueToXml(data, rootName, 0);
+      }
+
+      return '<?xml version="1.0" encoding="UTF-8"?>\n' + body;
+    }
+
+    // ---------- XML -> JSON ----------
+
+    function xmlElementToJson(el) {
+      const children = Array.from(el.children);
+      const attrs = Array.from(el.attributes);
+
+      // Element fără copii: returnăm textul
+      if (children.length === 0 && attrs.length === 0) {
+        const text = el.textContent.trim();
+        return text === '' ? null : text;
+      }
+
+      const obj = {};
+
+      // Atributele devin chei cu prefixul @
+      for (const attr of attrs) {
+        obj['@' + attr.name] = attr.value;
+      }
+
+      // Copiii: dacă același nume apare de mai multe ori, facem listă
+      for (const child of children) {
+        const key = child.tagName;
+        const value = xmlElementToJson(child);
+        if (Object.prototype.hasOwnProperty.call(obj, key)) {
+          if (!Array.isArray(obj[key])) obj[key] = [obj[key]];
+          obj[key].push(value);
+        } else {
+          obj[key] = value;
+        }
+      }
+
+      // Text amestecat cu copii (dacă există)
+      if (children.length === 0) {
+        const text = el.textContent.trim();
+        if (text !== '') obj['#text'] = text;
+      }
+
+      return obj;
+    }
+
+    function xmlToJson(xmlText) {
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(xmlText, 'application/xml');
+      const parseError = doc.querySelector('parsererror');
+      if (parseError) {
+        throw new Error('XML invalid:\n' + parseError.textContent.trim());
+      }
+      const root = doc.documentElement;
+      const result = { [root.tagName]: xmlElementToJson(root) };
+      return JSON.stringify(result, null, 2);
+    }
+
+    // ---------- Flux principal ----------
+
+    function resetResult() {
+      converted = null;
+      output.value = '';
+      output.classList.add('hidden');
+      resultLabel.classList.add('hidden');
+      downloadBtn.disabled = true;
+    }
+
+    function handleFile(file) {
+      clearError();
+      resetResult();
+
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = () => {
+        loadedFile = file;
+        loadedText = reader.result;
+        detectedType = detectType(file, loadedText);
+
+        if (!detectedType) {
+          showError('Nu am putut recunoaște formatul. Încarcă un fișier .json sau .xml.');
+          convertBtn.disabled = true;
+          fileInfo.textContent = '';
+          return;
+        }
+
+        const sizeKb = (file.size / 1024).toFixed(1);
+        fileInfo.textContent = `${file.name} · ${sizeKb} KB · detectat: ${detectedType.toUpperCase()}`;
+        convertBtn.disabled = false;
+      };
+      reader.onerror = () => showError('Fișierul nu a putut fi citit.');
+      reader.readAsText(file, 'UTF-8');
+    }
+
+    function convert() {
+      clearError();
+      resetResult();
+
+      try {
+        if (detectedType === 'json') {
+          const xml = jsonToXml(loadedText);
+          converted = { text: xml, ext: 'xml', mime: 'application/xml', targetLabel: 'XML' };
+        } else if (detectedType === 'xml') {
+          const json = xmlToJson(loadedText);
+          converted = { text: json, ext: 'json', mime: 'application/json', targetLabel: 'JSON' };
+        } else {
+          throw new Error('Format necunoscut.');
+        }
+
+        output.value = converted.text;
+        output.classList.remove('hidden');
+        resultTitle.textContent = `Rezultat în ${converted.targetLabel}`;
+        resultLabel.classList.remove('hidden');
+        downloadBtn.disabled = false;
+      } catch (err) {
+        showError('Conversia a eșuat.\n' + (err.message || err));
+      }
+    }
+
+    function download() {
+      if (!converted) return;
+      const baseName = loadedFile.name.replace(/\.(json|xml)$/i, '');
+      const blob = new Blob([converted.text], { type: converted.mime + ';charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${baseName}.${converted.ext}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    }
+
+    function clearAll() {
+      loadedFile = null;
+      loadedText = '';
+      detectedType = null;
+      fileInput.value = '';
+      fileInfo.textContent = '';
+      convertBtn.disabled = true;
+      clearError();
+      resetResult();
+    }
+
+    // ---------- Evenimente ----------
+
+    dropzone.addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', e => handleFile(e.target.files[0]));
+
+    ['dragenter', 'dragover'].forEach(evt =>
+      dropzone.addEventListener(evt, e => {
+        e.preventDefault();
+        dropzone.classList.add('dragover');
+      })
+    );
+    ['dragleave', 'drop'].forEach(evt =>
+      dropzone.addEventListener(evt, e => {
+        e.preventDefault();
+        dropzone.classList.remove('dragover');
+      })
+    );
+    dropzone.addEventListener('drop', e => {
+      const file = e.dataTransfer.files[0];
+      handleFile(file);
+    });
+
+    convertBtn.addEventListener('click', convert);
+    downloadBtn.addEventListener('click', download);
+    clearBtn.addEventListener('click', clearAll);
+    copyBtn.addEventListener('click', () => {
+      navigator.clipboard.writeText(output.value).then(() => {
+        copyBtn.textContent = 'Copiat!';
+        setTimeout(() => copyBtn.textContent = 'Copiază', 1500);
+      });
+    });
+  </script>
+</body>
+</html>
