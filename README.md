@@ -86,7 +86,3 @@ devine:
 ├── index.html   # Aplicația (HTML, CSS și JavaScript într-un singur fișier)
 └── README.md    # Această documentație
 ```
-
-## Licență
-
-Alege o licență pentru proiect (de exemplu MIT) și adaug-o în acest fișier.
